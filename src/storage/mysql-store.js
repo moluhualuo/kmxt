@@ -13,6 +13,7 @@ import { MysqlAuditRepository } from './repositories/mysql-audit-repository.js';
 import { MysqlMaintenanceRepository } from './repositories/mysql-maintenance-repository.js';
 import { MysqlOnlineDeviceRepository } from './repositories/mysql-online-device-repository.js';
 import { MysqlModelDeliveryRepository } from './repositories/mysql-model-delivery-repository.js';
+import { MysqlAnnouncementRepository } from './repositories/mysql-announcement-repository.js';
 import { StorageUnavailableError, toStorageUnavailableError } from './storage-error.js';
 
 const TABLES = [
@@ -144,6 +145,7 @@ export class MysqlStore extends StateStore {
       maintenance: new MysqlMaintenanceRepository(this.database, modelDelivery),
       onlineDevices: new MysqlOnlineDeviceRepository(this.database),
       modelDelivery,
+      announcements: new MysqlAnnouncementRepository(this.database),
     };
     const [metaRows] = await this.database.query('SELECT schema_version FROM kmxt_meta WHERE singleton_id = 1');
     if (!metaRows.length) throw new Error('MySQL schema is not initialized; run `node cli/kmxt.js migrate`');

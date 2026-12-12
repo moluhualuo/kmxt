@@ -2,13 +2,15 @@
 
 作者：花落；协议：MIT。本文对应 KMXT 0.7.3。
 
-MySQL 的旧 `StateStore` 兼容层已移除连接级 advisory lock：事务使用 `SERIALIZABLE` 隔离级别及表行/范围锁，并仅 upsert 有变化的行。它仅保留为兼容诊断能力；MySQL 运行时的业务服务均使用按领域 Repository，不会整库加载或全量回写。
+MySQL 的旧 `StateStore` 兼容层已移除连接级 advisory lock：事务使用 `SERIALIZABLE` 隔离级别及表行/范围锁，并仅 upsert 有变化的行。尚未迁移的管理路径仍使用此兼容层；已迁移的业务通过按领域 Repository 避免整库加载或全量回写。
 
 `MysqlDashboardRepository` 是首个按领域迁移的 Repository：Dashboard 使用参数化 `COUNT` 聚合 SQL，不读取任意 `payload` JSON，也不经过全量 StateStore 加载。
 
 `MysqlOrderRepository` 直接分页读取指定商户订单，并按订单号和查询摘要查询店铺订单。公开下单在同一事务中锁定启用的商户、商品和程序，再保存加密联系信息和查询摘要；拒单锁定订单行并写入原因。人工审核发卡在一个事务内执行 `SELECT ... FOR UPDATE` 锁定订单行，插入 `license_batches.source_id`（唯一）与卡密后再更新订单；重复审核读取已发卡订单，不会重复生成卡密。
 
 `MysqlVerificationRepository` 将激活、心跳和客户端主动解绑迁为定向事务：它锁定程序、商户、卡密、会话与绑定行；每张卡密的激活串行化，因此同设备重复激活可复用绑定，有限设备数可原子判断，`maxDevices=0` 不执行数量限制。客户端主动解绑只有在会话与设备摘要同时匹配时才将绑定改为 `revoked`、删除该绑定全部会话并写入验证日志。
+
+`MysqlAnnouncementRepository` 处理客户端公告读取。公开公告使用一条连接查询读取目标程序、商户状态与该程序已发布的公告，签名密钥、公告计数器和内容共享同一语句快照。授权响应中的公告只查询目标程序的已发布记录；时间窗、投放位置、排序和三条上限仍由同一个服务函数处理。两条客户端路径不再调用会顺序读取全部业务表的 `StateStore.read`，也不读取卡密、会话或模型数据。公告管理 CRUD 暂仍使用兼容层，无需新增数据库迁移。
 
 在兼容层与定向 Repository 并存期间，订单发卡、激活和心跳会对 MySQL deadlock/lock-wait 错误进行最多三次的安全重试；不会重试业务校验错误。
 
@@ -36,7 +38,7 @@ MySQL 的旧 `StateStore` 兼容层已移除连接级 advisory lock：事务使�
 
 ## 存储契约
 
-JSON 适配器的所有服务仍只依赖 `read(selector)` 与 `transaction(mutator)`，用于本地开发和契约测试。`KMXT_STORAGE_DRIVER=mysql` 选择 MySQL 8 适配器后，全部业务服务使用已注册的领域 Repository；两种实现保持相同的业务输出、租户隔离、设备上限、密码撤销和订单幂等规则。
+JSON 适配器的所有服务仍只依赖 `read(selector)` 与 `transaction(mutator)`，用于本地开发和契约测试。`KMXT_STORAGE_DRIVER=mysql` 选择 MySQL 8 适配器后，已迁移的路径使用注册的领域 Repository，公告管理等兼容路径继续使用 StateStore；两种实现保持相同的业务输出、租户隔离、设备上限、密码撤销和订单幂等规则。
 
 MySQL 领域事务直接开启 InnoDB 事务并以 `SELECT ... FOR UPDATE` 锁定相关业务行；不会取得 `kmxt_state_transaction` 或其他连接级 advisory lock。遗留兼容事务仍使用 `SERIALIZABLE` 行/范围锁。发卡、密码变更、会话撤销和设备绑定均在同一事务提交，错误会回滚。当前部署边界仍是单 Node 实例，不承诺多实例写入吞吐。
 
