@@ -944,6 +944,7 @@ Authorization: Bearer <admin-token>
 5. **防回滚**：比较 `payload.sequence` 与本地持久化的最大已见序号
    - 如果 `payload.sequence < lastSeenSequence`，拒绝使用（可能是降级攻击）
    - 如果 `payload.sequence >= lastSeenSequence`，更新本地记录
+   - 此比较同样适用于空列表；撤回全部公告时保留程序级计数器，不能将序号重置为 0 来绕过防回滚
 6. 验证通过后，检查 `clientPolicy.minVersionCode`：
    - 如果当前客户端 `versionCode < minVersionCode`，禁用激活按钮并提示强制更新
 7. 渲染 `announcements` 列表，按 `severity` 分配视觉样式（`critical` 红色，`warning` 橙色，`info` 蓝色）
@@ -959,6 +960,8 @@ Authorization: Bearer <admin-token>
 `activate` 和 `verify` 的成功响应载荷自动包含相同的 `clientPolicy` 和 `announcements` 字段，无需单独请求。客户端应优先使用授权响应中的公告（更及时），仅在未激活状态时回退到通道 B。
 
 这条通道只包含 `placement` 为 `both` 或 `app` 的公告；`placement === 'gate'` 的公告是卡密验证页专属，不会出现在授权响应里。两条通道各自独立应用 3 条上限。
+
+MySQL 下两条公告读取通道均使用定向仓储：公开公告以一条连接查询取得目标程序、商户状态和已发布公告的同一快照，授权响应只查询该程序的已发布公告。不会为生成公告而顺序读取全部业务表；签名、版本策略、时间窗、投放位置和程序级序号防回滚契约不变。
 
 ## 常见错误代码
 

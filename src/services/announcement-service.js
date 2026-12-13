@@ -333,6 +333,10 @@ export class AnnouncementService {
   }
 
   async listPublishable(appId, nowMilliseconds = Date.now(), channel = null) {
+    if (this.store.repositories?.announcements) {
+      const announcements = await this.store.repositories.announcements.publishedForApplication(appId);
+      return AnnouncementService.selectPublishable({ announcements }, appId, nowMilliseconds, channel);
+    }
     return this.store.read((state) => AnnouncementService.selectPublishable(
       state,
       appId,
@@ -357,7 +361,7 @@ export class AnnouncementService {
     if (!this.rootSecret || !this.config) {
       throw new AppError('NOTICE_UNAVAILABLE', 'Signed notices are not configured', 503);
     }
-    const snapshot = await this.store.read((state) => {
+    const selectSnapshot = (state) => {
       const application = findApplicationOrThrow(state, id, { requireActive: true });
       findMerchantOrThrow(state, application.merchantId, { requireActive: true });
       return {
@@ -369,7 +373,13 @@ export class AnnouncementService {
           'gate',
         ),
       };
-    });
+    };
+    const snapshot = this.store.repositories?.announcements
+      ? await this.store.repositories.announcements.publicSnapshot(id).then(({ application, announcements }) => ({
+        application,
+        announcements: AnnouncementService.selectPublishable({ announcements }, id, nowMilliseconds, 'gate'),
+      }))
+      : await this.store.read(selectSnapshot);
     const { application } = snapshot;
     /*
      * 载荷内的 sequence 直接取程序上只增不减的 announcementSequence 计数器，供客户端
